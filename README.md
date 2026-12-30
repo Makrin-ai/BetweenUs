@@ -1,139 +1,113 @@
-# Между нами • публичный Telegram-бот
+![BetweenUs — One photo, one wish, every day.](docs/betweenus.png)
 
-Любой пользователь может быть и автором, и получателем. Нет общего списка
-получателей. Для каждой пары создаётся отдельный календарь. Это новая версия
-для чистой базы. Перенос данных из персонального бота не предусмотрен.
-Нужны Python 3.12 и интернет. Для обычного запуска достаточно SQLite.
-Сервер с входящим HTTP-портом и домен не нужны.
+# BetweenUs
 
-## 1. Подготовка
+![Python 3.12](https://img.shields.io/badge/Python-3.12-174738)
+![aiogram 3](https://img.shields.io/badge/aiogram-3-247990)
+![SQLAlchemy 2](https://img.shields.io/badge/SQLAlchemy-2-943d32)
+![APScheduler](https://img.shields.io/badge/APScheduler-3-174738)
+![Docker Compose](https://img.shields.io/badge/Docker-Compose-247990)
 
-Создайте отдельного бота через https://t.me/BotFather командой /newbot.
-Сохраните токен приватно. Бот использует long polling. Не подключайте одновременно
-другие программы или webhook к тому же токену. В BotFather можно отключить
-добавление в группы. Программа принимает запросы только в личных чатах.
+**A Telegram bot that turns a collection of photos into a gift that opens one day at a time.** A sender pairs each photo with a personal note, chooses a time zone and shares an invitation. The recipient gets a reminder without a photo preview, so the surprise stays inside the chat until they tap **Open**.
 
-Распакуйте ZIP. В терминале перейдите в папку BetweenUs, содержащую bot.py.
-Чтобы не потерять базу и ключ, не запускайте файлы прямо из архива.
+[Quick start](#quick-start) · [Architecture](#architecture) · [Privacy](#privacy) · [Инструкция на русском](docs/README.ru.md)
 
-### macOS или Linux
+## A calendar in three steps
 
-    python3.12 -m venv .venv
-    source .venv/bin/activate
-    python -m pip install -r requirements.txt
-    python setup_bot.py
+![Illustrative Telegram screens showing gift creation, the daily card and the archive](docs/demo.png)
 
-### Windows PowerShell
+*Interface mockups with sample data. The bot speaks Russian. The artwork and captions are illustrative.*
 
-    py -3.12 -m venv .venv
-    .\.venv\Scripts\python.exe -m pip install -r requirements.txt
-    .\.venv\Scripts\python.exe setup_bot.py
+1. **Create.** Pick 1–365 days and one of eight frames. Send each photo with its caption, save progress and replace upcoming cards.
+2. **Invite.** Share a link or QR code privately. The recipient requests access. The sender checks their Telegram ID and approves the request, invalidating the link.
+3. **Open.** Each day, the recipient can reveal a new card. Missed cards remain available separately from the archive of opened cards.
 
-В следующих шагах на Windows заменяйте python на .\.venv\Scripts\python.exe.
-На Mac при открытии нового терминала снова выполните source .venv/bin/activate.
+A single account can send and receive multiple gifts. Each calendar has its own schedule, recipient and retention period.
 
-## 2. Настройки и запуск
+## Architecture
 
-Откройте созданный .env в редакторе. На Mac скрытые файлы видны по Cmd+Shift+точка.
-Вставьте токен после BOT_TOKEN=. ADMIN_ID сначала оставьте пустым.
-DATA_KEY сгенерирован локально. Сохраните его резервную копию отдельно от базы
-в менеджере паролей. При потере ключа восстановить открытки не получится.
-DATABASE_URL можно оставить как есть. Не отправляйте .env в чат или репозиторий.
+```mermaid
+flowchart TD
+    TG["Telegram Bot API"] <-->|Long polling and replies| B["bot.py · aiogram"]
+    B --> F["flow.py · Conversations and permissions"]
+    F --> S["storage.py · SQLAlchemy"]
+    A["APScheduler · Every minute"] --> D["Check local date and release next card"]
+    D --> S
+    D -->|Reminder| B
+    B -->|Render in memory| P["design.py · Pillow and QR codes"]
+    S --> DB[("SQLite or PostgreSQL")]
+```
 
-    python -m unittest -v
-    python bot.py
+**Release, delivery and opening are separate events.** A calendar advances at most once per local date. If Telegram rejects a reminder, the current card is already available in the bot. The scheduler can retry the reminder after five minutes. A card enters the archive once Telegram accepts the photo after an open request. This records delivery, not a read receipt.
 
-Тесты создают временные базы без обращения к Telegram. При запуске бот
-покажет свою публичную ссылку. Откройте её и отправьте /start, затем /id.
-При желании остановите процесс Ctrl+C, впишите своё число после ADMIN_ID=
-и запустите снова. Команда /admin покажет только общие счётчики.
-Остальным людям регистрироваться у владельца сервиса не нужно.
+After downtime the scheduler releases at most one new card on its next eligible check. It never sends a backlog of daily reminders all at once.
 
-Публично размещайте только ссылку вида https://t.me/ИмяВашегоБота.
-Ссылки с ?start=gift_ и QR-коды передаются конкретному адресату лично.
+## Quick start
 
-## 3. Проверка с двух аккаунтов
+Use Python 3.12 and a dedicated bot token from [BotFather](https://t.me/BotFather). The commands below target macOS and Linux.
 
-1. Автор нажимает «Создать подарок», пишет название, вводит 2 и выбирает рамку.
-2. Нажимает «Добавить фото», отправляет один тестовый снимок с подписью,
-   нажимает «Следующая» и отправляет второй. Альбомы и документы не подходят.
-   Подпись передаётся обычным текстом. Просмотр покажет фото с выбранной рамкой.
-3. В «Расписании» указывает дату, время и часовой пояс IANA одной строкой.
-   Пример формата — 31.12.2026 09:00 Europe/Moscow. Для теста выберите
-   сегодняшнюю дату и уже прошедшее время. По умолчанию задан день создания
-   по Москве и 09:00 Europe/Moscow. Зона назначается автором.
-4. В меню подарка выберите «Создать приглашение». Перешлите ссылку или QR
-   на второй аккаунт. С него откройте ссылку, нажмите Start и «Принять подарок».
-5. Автору придёт заявка. Сверьте числовой ID с получателем по доверенному каналу.
-   Подтвердите заявку в сообщении либо через «Мои подарки». Старая ссылка
-   перестанет действовать. При ошибке отклоните заявку и выпустите новую ссылку.
-6. Планировщик проверяет расписание при старте и каждую минуту. Дождитесь
-   уведомления и нажмите «Открыть». В «Полученных» проверьте архив и убедитесь,
-   что второй день ещё не появился. Тестовый календарь можно удалить.
-7. После проверки приглашайте других людей по общей ссылке.
+```bash
+git clone https://github.com/Makrin-ai/BetweenUs.git
+cd BetweenUs
+python3.12 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements.txt
+python setup_bot.py
+```
 
-## 4. Возможности и ограничения
+Open the generated `.env` locally. Set `BOT_TOKEN` and keep the generated `DATA_KEY`. Back up the key separately from the database. The setup script leaves an existing file untouched.
 
-- От 1 до 365 дней. Выбор из 8 рамок. До 10 новых календарей за 24 часа
-  на аккаунт, до 12 обрабатываемых действий за 10 секунд. Это базовые лимиты.
-- «Мои подарки» содержит черновики и активные календари. В «Просмотре»
-  можно заменить ещё не выданные открытки. Смена рамки влияет и на архив.
-  Пауза останавливает новые дни. Удаление подарка любым участником
-  убирает его для обоих. /delete удаляет аккаунт и связанные подарки.
-- /archive и /pending открывают полученные календари. Внутри выберите архив
-  или пропущенные дни. /cancel возвращает в меню. /privacy объясняет обработку.
-- Время доступности проверяется по локальной дате календаря. После простоя
-  выдаётся максимум один следующий день за местную дату, без массовой рассылки.
-  При запуске до назначенного времени бот ждёт его. При сбое доставки текущего
-  уведомления повтор возможен через 5 минут до появления следующего дня.
-  Карточка уже доступна в «Полученных». При сбое между отправкой и записью
-  возможен дубль. Статус открытия означает, что Telegram принял фотографию.
-- Срок после выдачи последнего дня выбирается заранее — 1, 7, 30 или 90 суток.
-  По умолчанию 30. Срок идёт даже если получатель не открыл фотографию.
-  Черновики и непринятые приглашения удаляются после 90 дней без правок.
-  Активные календари на паузе остаются до возобновления или ручного удаления.
-  Очистка работает во время запуска приложения. Копии в Telegram остаются.
+| Variable | Purpose |
+| --- | --- |
+| `BOT_TOKEN` | Authenticates the bot with Telegram |
+| `DATA_KEY` | Fernet key used to encrypt selected database fields |
+| `ADMIN_ID` | Optional Telegram ID for aggregate statistics via `/admin` |
+| `DATABASE_URL` | Defaults to `sqlite:///data/public.sqlite3`. PostgreSQL uses the `postgresql+psycopg` driver. |
 
-## 5. Конфиденциальность и эксплуатация
+```bash
+python -m unittest -v
+python bot.py
+```
 
-Обычный Telegram-бот не обеспечивает сквозное шифрование. Telegram хранит
-переписку. Код скачивает фото в оперативную память для оформления через Pillow.
-По умолчанию оригиналы не сохраняются в файлах приложения. На диске остаются
-зашифрованные Fernet идентификаторы фото, подписи и названия. Telegram ID,
-даты, статусы и служебные данные открыты. В базе хранится хеш приглашения.
-Процесс бота и администратор сервера с доступом к ключу могут расшифровать
-данные. Ограничение пересылки не исключает копирование. Не используйте сервис
-для особенно чувствительных материалов. Не публикуйте чужие фото без разрешения.
+Open the bot in Telegram and send `/start`. To test the full flow, use two accounts and a sample photo. Enter the start date, time and IANA time zone in one message, for example `24.12.2027 09:00 Europe/Moscow`. For an immediate test, use today’s date and a time that has already passed in that zone. Approve the recipient and wait for the next minute check.
 
-Для публичного пилота укажите в описании бота контакт оператора и условия
-обработки данных. Настройте ограниченный доступ к серверу, резервным копиям
-и секретам, задайте срок хранения резервных копий, следите за ошибками и диском.
-Не включайте отладочное логирование обновлений Telegram и SQL.
-При компрометации токена замените его в BotFather и .env, сохранив DATA_KEY.
-База проверяет соответствие ID бота и ключа при старте.
+### Commands
 
-## 6. Постоянная работа
+| Command | Action |
+| --- | --- |
+| `/start` or `/cancel` | Return to the main menu |
+| `/id` | Display your own Telegram ID |
+| `/pending` or `/archive` | Choose a received calendar, then select pending or opened cards |
+| `/privacy` | Review storage and deletion rules |
+| `/delete` | Request account deletion and confirm removal of linked calendars |
+| `/admin` | View aggregate counters if authorized |
 
-Оставьте один процесс на включённом компьютере либо разместите его на сервере.
-Цена зависит от площадки. В SQLite данные лежат в data/public.sqlite3.
-Перед копированием локальной базы остановите процесс. При обновлении сохраните
-каталог data и .env. Не запускайте несколько реплик с одной базой.
+### Docker Compose
 
-Для Docker Compose сначала создайте .env по шагам 1–2. Остановите локальную
-копию. В папке проекта выполните:
+After creating the local `.env`, stop any running copy before starting the container.
 
-    docker compose up -d --build
-    docker compose logs --tail=30 bot
-    docker compose stop
+```bash
+docker compose up -d --build
+docker compose logs --tail=30 bot
+```
 
-Последняя команда останавливает бота. В Docker используется отдельный постоянный
-том calendars. Локальный файл SQLite в него автоматически не переносится.
-Не удаляйте том с нужными данными. Для обновления токена пересоздайте контейнер.
+The Compose service mounts a named volume at `/app/data`. It starts with a separate database unless you migrate existing data. Stop it with `docker compose stop`. Run one process per token and database. GitHub hosts the source code only.
 
-Для PostgreSQL укажите в DATABASE_URL строку postgresql+psycopg://user:password@host:5432/betweenus
-с данными своей выделенной базы. Закодируйте специальные символы пароля для URL.
-Для удалённой базы настройте проверку TLS по инструкции хостинга. Таблицы
-создаются автоматически. Смена DATABASE_URL не переносит данные. В этой сборке
-полностью проверены локальные тесты SQLite и отдельно создание схемы PostgreSQL.
-Docker и сетевое подключение PostgreSQL требуют проверки на выбранном хостинге.
-Перед масштабированием нужны нагрузочные испытания и отдельная очередь доставки.
+## Privacy
+
+- **Access.** Private chats only. The bot checks calendar ownership and recipient identity before serving cards. Invitation tokens are stored as hashes.
+- **Storage.** Gift names, captions and Telegram photo IDs are encrypted with Fernet. Account IDs, schedules and delivery states remain readable in the database. Images are rendered in memory.
+- **Limits.** Telegram bot chats lack end-to-end encryption. The running service can access decrypted content. Telegram’s forwarding restrictions cannot prevent all copying.
+- **Retention.** Inactive drafts and unclaimed invitations expire after 90 days. Activated calendars expire 1, 7, 30 or 90 days after the final release. Paused calendars can be deleted manually. Either participant can remove a shared gift for both users. Database cleanup does not erase Telegram history or external backups.
+
+Never commit `.env`, live databases, personal photographs, invitation links or logs.
+
+## Tests and roadmap
+
+The [test suite](test_public.py) uses temporary SQLite databases and mocked Telegram calls. It covers authorization, invitation replacement, scheduling, archive access, draft recovery, rendering, delivery, account deletion and bot identity checks.
+
+Potential improvements for a larger deployment:
+
+- [ ] Run integration tests against a live PostgreSQL test instance in CI.
+- [ ] Add an English interface alongside Russian.
+- [ ] Move large notification batches to a persistent delivery queue.
