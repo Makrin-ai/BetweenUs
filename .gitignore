@@ -1,0 +1,51 @@
+# Environment & secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+credentials.json
+secrets/
+
+# Database
+data/
+*.db
+*.db-*
+*.sqlite
+*.sqlite3
+*.sqlite3-*
+*.sql
+
+# User content
+uploads/
+photos/
+media/
+*.jpg
+*.jpeg
+*.png
+*.webp
+*.gif
+
+# Logs
+*.log
+logs/
+
+# Python
+.venv/
+venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# macOS
+.DS_Store
+
+# IDE
+.vscode/
+.idea/
+
+# Backups
+*.zip
+*.tar
+*.gz
+*.bak
